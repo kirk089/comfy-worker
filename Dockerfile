@@ -1,4 +1,4 @@
-FROM runpod/worker-comfyui:5.11.0-base
+FROM runpod/worker-comfyui:5.10.0-base
 
 # 1. Custom node packs from the Comfy Registry
 RUN comfy-node-install \
