@@ -1,0 +1,57 @@
+FROM runpod/worker-comfyui:5.11.0-base
+
+# 1. Custom node packs from the Comfy Registry
+RUN comfy-node-install \
+    comfyui-kjnodes \
+    comfyui-custom-scripts \
+    comfyui-videohelpersuite \
+    comfyui-easy-use \
+    comfyui_essentials \
+    comfyui_layerstyle \
+    comfyui-impact-pack \
+    comfyui-impact-subpack \
+    comfyui-lora-manager \
+    rgthree-comfy \
+    masquerade-nodes-comfyui \
+    comfyui_fearnworksnodes \
+    comfyui-krea2edit \
+    RES4LYF
+
+# 2. DaSiWa nodes: cloned instead, so its requirements can be trimmed first.
+#    llama-cpp-python and nvidia-vfx only ship as source and need a compiler the
+#    base image doesn't have; amd-adlx is Windows-only. Without them only
+#    DaSiWa's LLM and RTX upscale / frame-generation nodes are unavailable.
+RUN git clone --depth 1 https://github.com/darksidewalker/ComfyUI-DaSiWa-Nodes.git \
+        /comfyui/custom_nodes/ComfyUI-DaSiWa-Nodes && \
+    cd /comfyui/custom_nodes/ComfyUI-DaSiWa-Nodes && \
+    grep -viE '^\s*(nvidia-vfx|llama-cpp-python|amd-adlx)' requirements.txt > req.tmp && \
+    mv req.tmp requirements.txt
+
+# 3. Install every pack's Python deps into /opt/venv (the env ComfyUI runs from),
+#    without letting any pack change torch or break transformers.
+RUN printf 'torch==2.11.0\ntorchvision==0.26.0\ntorchaudio==2.11.0\ntransformers>=4.50.3,<5\nhuggingface-hub<1.0\n' > /tmp/pins.txt && \
+    for r in /comfyui/custom_nodes/*/requirements.txt; do \
+      echo "== $r"; \
+      uv pip install --python /opt/venv/bin/python -c /tmp/pins.txt -r "$r" || echo "!! FAILED: $r"; \
+    done && \
+    # Several packs each pull a different OpenCV build; they overwrite each other.
+    # Keep one build that covers all of them (LayerStyle needs the contrib modules).
+    (uv pip uninstall --python /opt/venv/bin/python \
+        opencv-python opencv-python-headless opencv-contrib-python opencv-contrib-python-headless || true) && \
+    uv pip install --python /opt/venv/bin/python -c /tmp/pins.txt opencv-contrib-python-headless
+
+# 4. Read models from the network volume using the normal folder names
+COPY extra_model_paths.yaml /comfyui/extra_model_paths.yaml
+
+# 5. Impact Subpack: older .pt detector models (e.g. face_yolov8m.pt) are blocked
+#    from loading unless their filename is listed in this whitelist
+COPY model-whitelist.txt /comfyui/user/default/ComfyUI-Impact-Subpack/model-whitelist.txt
+
+# 6. Return video and audio outputs too (Video Combine etc.), not just images.
+#    The build fails if the base image's handler doesn't match the patch.
+COPY patch_handler.py /tmp/patch_handler.py
+RUN python3 /tmp/patch_handler.py /handler.py && rm /tmp/patch_handler.py
+
+# 7. LoRA Manager: keep its settings and hash cache on the network volume, so it
+#    doesn't start from scratch on every cold start
+ENV LORA_MANAGER_SETTINGS_DIR=/runpod-volume/lora-manager

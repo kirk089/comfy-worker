@@ -1,0 +1,24 @@
+runpod_worker_comfy:
+  base_path: /runpod-volume
+  checkpoints: models/checkpoints/
+  loras: models/loras/
+  vae: models/vae/
+  vae_approx: models/vae_approx/
+  latent_upscale_models: models/latent_upscale_models/
+  llm: models/llm/
+  diffusion_models: |
+    models/diffusion_models/
+    models/unet/
+  text_encoders: |
+    models/text_encoders/
+    models/clip/
+  clip_vision: models/clip_vision/
+  controlnet: models/controlnet/
+  upscale_models: models/upscale_models/
+  embeddings: models/embeddings/
+  ipadapter: models/ipadapter/
+  sams: models/sams/
+  ultralytics: models/ultralytics/
+  ultralytics_bbox: models/ultralytics/bbox/
+  ultralytics_segm: models/ultralytics/segm/
+  rembg: models/rembg/

@@ -1,0 +1,9 @@
+# Impact Subpack model whitelist
+# List the filenames (one per line) of .pt detector models you trust and want
+# to load, exactly as they appear in models/ultralytics/bbox or segm.
+# .safetensors models don't need to be listed. Lines starting with # are ignored.
+#
+# Examples (remove the # to enable):
+# face_yolov8m.pt
+# hand_yolov8s.pt
+# person_yolov8m-seg.pt
