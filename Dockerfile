@@ -1,3 +1,27 @@
+# ---------------------------------------------------------------------------
+# Build stage: llama-cpp-python with CUDA, for DaSiWa's GGUF LLM nodes.
+# PyPI only ships it as source, and the worker image has no compiler, so it is
+# compiled here and only the finished wheel is copied into the worker image.
+# Same Ubuntu 24.04 / Python 3.12 / CUDA 12.8 as the worker base image, so the
+# wheel uses the CUDA 12.8 runtime libraries that image already has.
+# CUDA_ARCHS: 120 = RTX 5090 / RTX PRO 6000 (Blackwell). Add more, separated
+# by ";", e.g. "89;120", if the endpoint ever uses other GPUs.
+# ---------------------------------------------------------------------------
+FROM nvidia/cuda:12.8.1-devel-ubuntu24.04 AS llama-build
+ARG LLAMA_CPP_PYTHON_VERSION=0.3.38
+ARG CUDA_ARCHS=120
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 python3-dev python3-venv build-essential git && \
+    rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /b && /b/bin/pip install -q --upgrade pip wheel
+RUN CMAKE_ARGS="-DGGML_CUDA=on -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}" \
+    CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)" \
+    /b/bin/pip wheel --no-deps --no-cache-dir -w /wheels "llama-cpp-python==${LLAMA_CPP_PYTHON_VERSION}" && \
+    ls -la /wheels
+
+# ---------------------------------------------------------------------------
+# Worker image
+# ---------------------------------------------------------------------------
 FROM runpod/worker-comfyui:5.10.0-base
 
 # 0. Upgrade ComfyUI itself. The base image ships ComfyUI 0.34.0, which is too
@@ -49,9 +73,10 @@ RUN comfy-node-install \
     RES4LYF
 
 # 2. DaSiWa nodes: cloned instead, so its requirements can be trimmed first.
-#    llama-cpp-python and nvidia-vfx only ship as source and need a compiler the
-#    base image doesn't have; amd-adlx is Windows-only. Without them only
-#    DaSiWa's LLM and RTX upscale / frame-generation nodes are unavailable.
+#    llama-cpp-python is left out here because it is built in the llama-build
+#    stage above and installed in step 3b. nvidia-vfx only ships as source and
+#    amd-adlx is Windows-only, so DaSiWa's RTX upscale / frame-generation nodes
+#    are unavailable.
 RUN git clone --depth 1 https://github.com/darksidewalker/ComfyUI-DaSiWa-Nodes.git \
         /comfyui/custom_nodes/ComfyUI-DaSiWa-Nodes && \
     cd /comfyui/custom_nodes/ComfyUI-DaSiWa-Nodes && \
@@ -70,6 +95,19 @@ RUN printf 'torch==%s\ntorchvision==%s\ntorchaudio==%s\ntransformers>=4.50.3,<5\
     (uv pip uninstall --python /opt/venv/bin/python \
         opencv-python opencv-python-headless opencv-contrib-python opencv-contrib-python-headless || true) && \
     uv pip install --python /opt/venv/bin/python -c /tmp/pins.txt opencv-contrib-python-headless
+
+# 3b. llama-cpp-python (CUDA build from the llama-build stage) for DaSiWa's
+#     GGUF LLM nodes. The build fails here if any library it needs is missing;
+#     libcuda.so.1 is the exception, since it comes from the host GPU driver.
+COPY --from=llama-build /wheels /tmp/llama-wheels
+RUN set -e; \
+    uv pip install --python /opt/venv/bin/python -c /tmp/pins.txt /tmp/llama-wheels/*.whl; \
+    rm -rf /tmp/llama-wheels; \
+    d=/opt/venv/lib/python3.12/site-packages/llama_cpp/lib; ls "$d"; \
+    ls "$d" | grep -q ggml-cuda || { echo "!! llama.cpp was built without CUDA"; exit 1; }; \
+    missing=$(for f in "$d"/*.so*; do ldd "$f" | grep "not found" || true; done | grep -v "libcuda.so.1" || true); \
+    if [ -n "$missing" ]; then echo "!! missing libraries:"; echo "$missing"; exit 1; fi; \
+    echo "llama-cpp-python CUDA build OK"
 
 # 4. Read models from the network volume using the normal folder names
 COPY extra_model_paths.yaml /comfyui/extra_model_paths.yaml
