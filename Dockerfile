@@ -4,6 +4,16 @@ FROM runpod/worker-comfyui:5.10.0-base
 #    old for MOSS-Image (CLIP type "moss_image"), MiniMax H3, Krea2 etc.
 #    Change COMFYUI_TAG to move to another release.
 ARG COMFYUI_TAG=v0.49.3
+
+# PyTorch. The base image ships torch 2.11 built for CUDA 12.8, which makes
+# ComfyUI fall back to slow "eager" kernels (int8 etc.). These PyPI builds use
+# CUDA 13.2 and need a host driver >= 580, so the endpoint must be limited to
+# CUDA 13.x hosts (Endpoint settings -> Advanced -> CUDA versions).
+# To go back: 2.11.0 / 0.26.0 / 2.11.0 and TORCH_INDEX=https://download.pytorch.org/whl/cu128
+ARG TORCH_VERSION=2.15.0
+ARG TORCHVISION_VERSION=0.29.2
+ARG TORCHAUDIO_VERSION=2.11.1
+ARG TORCH_INDEX=https://pypi.org/simple
 RUN set -e; cd /comfyui; \
     if [ -d .git ]; then \
       git fetch --depth 1 https://github.com/comfyanonymous/ComfyUI.git \
@@ -14,8 +24,11 @@ RUN set -e; cd /comfyui; \
       wget -qO- "https://github.com/comfyanonymous/ComfyUI/archive/refs/tags/${COMFYUI_TAG}.tar.gz" \
         | tar xz --strip-components=1 -C /comfyui; \
     fi; \
-    printf 'torch==2.11.0\ntorchvision==0.26.0\ntorchaudio==2.11.0\ntransformers>=4.50.3,<5\nhuggingface-hub<1.0\n' > /tmp/pins.txt; \
+    printf 'torch==%s\ntorchvision==%s\ntorchaudio==%s\ntransformers>=4.50.3,<5\nhuggingface-hub<1.0\n' "$TORCH_VERSION" "$TORCHVISION_VERSION" "$TORCHAUDIO_VERSION" > /tmp/pins.txt; \
+    uv pip install --python /opt/venv/bin/python --index-url "$TORCH_INDEX" \
+      "torch==$TORCH_VERSION" "torchvision==$TORCHVISION_VERSION" "torchaudio==$TORCHAUDIO_VERSION"; \
     uv pip install --python /opt/venv/bin/python -c /tmp/pins.txt -r /comfyui/requirements.txt; \
+    /opt/venv/bin/python -c "import torch; print('torch', torch.__version__, 'CUDA', torch.version.cuda)"; \
     cd /comfyui && /opt/venv/bin/python -c "import comfyui_version as v; print('ComfyUI version:', v.__version__)"
 
 # 1. Custom node packs from the Comfy Registry
@@ -47,7 +60,7 @@ RUN git clone --depth 1 https://github.com/darksidewalker/ComfyUI-DaSiWa-Nodes.g
 
 # 3. Install every pack's Python deps into /opt/venv (the env ComfyUI runs from),
 #    without letting any pack change torch or break transformers.
-RUN printf 'torch==2.11.0\ntorchvision==0.26.0\ntorchaudio==2.11.0\ntransformers>=4.50.3,<5\nhuggingface-hub<1.0\n' > /tmp/pins.txt && \
+RUN printf 'torch==%s\ntorchvision==%s\ntorchaudio==%s\ntransformers>=4.50.3,<5\nhuggingface-hub<1.0\n' "$TORCH_VERSION" "$TORCHVISION_VERSION" "$TORCHAUDIO_VERSION" > /tmp/pins.txt && \
     for r in /comfyui/custom_nodes/*/requirements.txt; do \
       echo "== $r"; \
       uv pip install --python /opt/venv/bin/python -c /tmp/pins.txt -r "$r" || echo "!! FAILED: $r"; \
