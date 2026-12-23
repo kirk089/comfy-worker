@@ -1,5 +1,23 @@
 FROM runpod/worker-comfyui:5.10.0-base
 
+# 0. Upgrade ComfyUI itself. The base image ships ComfyUI 0.34.0, which is too
+#    old for MOSS-Image (CLIP type "moss_image"), MiniMax H3, Krea2 etc.
+#    Change COMFYUI_TAG to move to another release.
+ARG COMFYUI_TAG=v0.49.3
+RUN set -e; cd /comfyui; \
+    if [ -d .git ]; then \
+      git fetch --depth 1 https://github.com/comfyanonymous/ComfyUI.git \
+        "refs/tags/${COMFYUI_TAG}:refs/tags/${COMFYUI_TAG}" && \
+      git checkout -f "${COMFYUI_TAG}"; \
+    else \
+      echo "No git checkout found; unpacking the release over /comfyui"; \
+      wget -qO- "https://github.com/comfyanonymous/ComfyUI/archive/refs/tags/${COMFYUI_TAG}.tar.gz" \
+        | tar xz --strip-components=1 -C /comfyui; \
+    fi; \
+    printf 'torch==2.11.0\ntorchvision==0.26.0\ntorchaudio==2.11.0\ntransformers>=4.50.3,<5\nhuggingface-hub<1.0\n' > /tmp/pins.txt; \
+    uv pip install --python /opt/venv/bin/python -c /tmp/pins.txt -r /comfyui/requirements.txt; \
+    cd /comfyui && /opt/venv/bin/python -c "import comfyui_version as v; print('ComfyUI version:', v.__version__)"
+
 # 1. Custom node packs from the Comfy Registry
 RUN comfy-node-install \
     comfyui-kjnodes \
