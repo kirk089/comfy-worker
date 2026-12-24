@@ -69,8 +69,16 @@ RUN comfy-node-install \
     rgthree-comfy \
     masquerade-nodes-comfyui \
     comfyui_fearnworksnodes \
-    comfyui-krea2edit \
     RES4LYF
+
+# 1b. krea2edit from GitHub at a pinned release. The Comfy Registry only had
+#     v1.2.3, which ignores newer workflow inputs (target_latent, ref_position).
+#     To update, change the tag to a newer release from
+#     https://github.com/lbouaraba/comfyui-krea2edit/tags
+ARG KREA2EDIT_TAG=v2.0.0
+RUN git clone --depth 1 --branch "${KREA2EDIT_TAG}" \
+        https://github.com/lbouaraba/comfyui-krea2edit.git /comfyui/custom_nodes/comfyui-krea2edit && \
+    grep -m1 '^version' /comfyui/custom_nodes/comfyui-krea2edit/pyproject.toml
 
 # 2. DaSiWa nodes: cloned instead, so its requirements can be trimmed first.
 #    llama-cpp-python is left out here because it is built in the llama-build
