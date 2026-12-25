@@ -67,6 +67,7 @@ RUN set -e; cd /comfyui/custom_nodes; \
       "https://github.com/artfat-creator/comfyui-artfat-h3-sigmas-lite.git 8ab0ded98f01c322eaded69f7f15e147c2c012e2" \
       "https://github.com/artfat-creator/artfat-comfyui-llm-prompter-v2.git c3118d70bdd86a2a7f49319cf60f81ee266d0193" \
       "https://github.com/tritant/ComfyUI_Minimax_H3_Image_Conditioning_Plus.git 983788e9bbb084534ccf6d532ae8130767f70472" \
+      "https://github.com/city96/ComfyUI-GGUF.git 6ea2651e7df66d7585f6ffee804b20e92fb38b8a" \
     ; do \
       set -- $spec; d=$(basename "$1" .git); \
       git clone -q "$1" "$d"; git -C "$d" checkout -q "$2"; \
