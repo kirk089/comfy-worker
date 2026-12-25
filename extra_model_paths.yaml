@@ -5,7 +5,14 @@ runpod_worker_comfy:
   vae: models/vae/
   vae_approx: models/vae_approx/
   latent_upscale_models: models/latent_upscale_models/
-  llm: models/llm/
+  # Linux treats llm and LLM as different folders. Nodes ask for either name,
+  # so each name searches both folders.
+  llm: |
+    models/llm/
+    models/LLM/
+  LLM: |
+    models/LLM/
+    models/llm/
   diffusion_models: |
     models/diffusion_models/
     models/unet/
