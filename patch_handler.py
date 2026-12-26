@@ -11,6 +11,10 @@ filename shows what it is (e.g. .mp4).
 It also adds a BUCKET_NAME environment variable, so S3 uploads go to the bucket
 you choose on any S3-compatible provider.
 
+Input files can be links as well as base64: in "images", each entry's "image" may
+be an http(s) URL (e.g. a presigned S3 link) or s3://bucket/path, which is read
+with the endpoint's own BUCKET_* keys.
+
 Usage (at image build time):  python3 patch_handler.py /handler.py
 Fails the build if the handler code doesn't look as expected.
 """
@@ -25,7 +29,46 @@ if "PATCHED_MEDIA_KEYS" in src:
     print("handler already patched")
     sys.exit(0)
 
+FETCH_HELPER = '''def _fetch_input_file(source):
+    """Download an input file from an http(s) URL or s3://bucket/path."""
+    # Error texts leave out the URL: a presigned link works like a password.
+    if source.lower().startswith("s3://"):
+        bucket, _, key = source[5:].partition("/")
+        if not bucket or not key:
+            raise ValueError("s3 input must look like s3://bucket/path")
+        client, _ = rp_upload.get_boto_client()
+        if client is None:
+            raise ValueError("s3:// inputs need the BUCKET_* environment variables on the endpoint")
+        try:
+            return client.get_object(Bucket=bucket, Key=key)["Body"].read()
+        except Exception as e:
+            code = getattr(e, "response", {}).get("Error", {}).get("Code") or type(e).__name__
+            raise ValueError(f"could not read s3://{bucket}/{key} ({code})") from None
+    try:
+        r = requests.get(source, timeout=(15, 120))
+    except requests.RequestException as e:
+        raise ValueError(f"could not download the link ({type(e).__name__})") from None
+    if r.status_code != 200:
+        raise ValueError(f"the link returned HTTP {r.status_code} (expired or wrong?)")
+    return r.content
+
+
+'''
+
 replacements = [
+    # 0. Accept links as input files, not only base64
+    ("def upload_images(images):\n", FETCH_HELPER + "def upload_images(images):\n"),
+    (
+        '            if "," in image_data_uri:\n',
+        '            is_link = image_data_uri.lower().startswith(("http://", "https://", "s3://"))\n'
+        '            if is_link:\n'
+        '                base64_data = None\n'
+        '            elif "," in image_data_uri:\n',
+    ),
+    (
+        '            blob = base64.b64decode(base64_data)  # Decode the cleaned data\n',
+        '            blob = _fetch_input_file(image_data_uri) if is_link else base64.b64decode(base64_data)\n',
+    ),
     # 1. Loop over every media key instead of only "images"
     (
         '            if "images" in node_output:\n'
