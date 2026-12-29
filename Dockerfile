@@ -66,8 +66,8 @@ RUN set -e; cd /comfyui/custom_nodes; \
       "https://github.com/cicalooo/ComfyUI-H3-PowerLoraStack.git 016b4b3f9ff1580bc31272dc82f986a7e47af8db" \
       "https://github.com/artfat-creator/comfyui-artfat-h3-sigmas-lite.git 8ab0ded98f01c322eaded69f7f15e147c2c012e2" \
       "https://github.com/artfat-creator/artfat-comfyui-llm-prompter-v2.git c3118d70bdd86a2a7f49319cf60f81ee266d0193" \
-      "https://github.com/tritant/ComfyUI_Minimax_H3_Image_Conditioning_Plus.git 983788e9bbb084534ccf6d532ae8130767f70472" \
       "https://github.com/city96/ComfyUI-GGUF.git 6ea2651e7df66d7585f6ffee804b20e92fb38b8a" \
+      "https://github.com/1038lab/ComfyUI-RMBG.git dfab7036c4e295ab37d67d39b76e2bf06205cea7" \
     ; do \
       set -- $spec; d=$(basename "$1" .git); \
       git clone -q "$1" "$d"; git -C "$d" checkout -q "$2"; \
@@ -131,9 +131,15 @@ RUN set -e; \
 
 # 4. Read models from the network volume using the normal folder names
 COPY extra_model_paths.yaml /comfyui/extra_model_paths.yaml
-# Some nodes ignore that file and open ComfyUI/models/LLM directly, so point
-# that folder at the network volume's models/LLM.
-RUN rm -rf /comfyui/models/LLM && ln -s /runpod-volume/models/LLM /comfyui/models/LLM
+# Some nodes ignore that file and use ComfyUI/models/<folder> directly (LLM: Artfat,
+# Florence-2; the rest: ComfyUI-RMBG, which downloads its models on first use), so
+# point those folders at the network volume. The folders must exist when ComfyUI
+# starts, so /start.sh creates them first.
+RUN set -e; dirs="LLM RMBG SAM sam2 sam3 grounding-dino"; \
+    for d in $dirs; do rm -rf "/comfyui/models/$d"; ln -s "/runpod-volume/models/$d" "/comfyui/models/$d"; done; \
+    head -1 /start.sh | grep -q '^#!'; \
+    sed -i "1a for d in $dirs; do mkdir -p \"/runpod-volume/models/\$d\"; done" /start.sh; \
+    bash -n /start.sh; sed -n 1,3p /start.sh
 
 # 5. Impact Subpack: older .pt detector models (e.g. face_yolov8m.pt) are blocked
 #    from loading unless their filename is listed in this whitelist
